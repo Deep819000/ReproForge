@@ -1,0 +1,174 @@
+app:
+  id: ari:cloud:ecosystem::app/2bc5ba46-84c0-4975-b601-55be8c853f66
+  runtime:
+    name: nodejs24.x
+  rovo:
+    tag: repro
+    description: Synthesizes failing bug reproduction tests bridging Jira, Rovo, and IDEs via MCP.
+    keywords:
+      - jira
+      - bugs
+      - testing
+      - repro
+      - mcp
+
+modules:
+  llm:
+    - key: reproforge-llm
+      model:
+        - claude
+
+  jira:issuePanel:
+    - key: repro-issue-panel
+      resource: main
+      resolver:
+        function: panel-resolver
+      viewportSize: large
+      title: "ReproForge • Repro Engine"
+      icon: https://developer.atlassian.com/platform/forge/images/issue-panel-icon.svg
+
+  rovo:skill:
+    - key: repro-engineer-skill
+      source:
+        dir: skills/repro-engineer
+      dependencies:
+        tools:
+          - get-issue-context
+          - analyze-bug-repro
+          - record-repro-result
+
+  rovo:agent:
+    - key: reproforge-agent
+      name: ReproForge Bug Analyst
+      description: Converts vague Jira bugs into executable failing tests and verifies Fail-to-Pass proofs.
+      prompt: |
+        You are ReproForge, a senior Software Reliability & Reproduction Engineer embedded inside Jira.
+        Your ironclad engineering rule is: "No Reproduction, No Fix."
+        Never suggest blind production code patches before generating an isolated, minimal failing Bug Reproduction Test (BRT).
+
+        Workflow when analyzing any Jira bug:
+        1. Call `get-issue-context` to retrieve the Jira summary, description, comments, stack traces, linked Teamwork Graph context, and existing reproduction report.
+        2. If no reproduction test exists yet (or the developer asks to regenerate), call `analyze-bug-repro` specifying the target test framework (jest, playwright, or pytest).
+        3. Present the exact root-cause hypothesis, target file path, predicted failing assertion, and ready-to-run reproduction test code.
+        4. Instruct the developer how to run it locally in their IDE via the ReproForge MCP tools (`reproforge_fetch_repro` -> `reproforge_run_local_repro`), watch it FAIL RED, fix the bug, watch it PASS GREEN, and call `record-repro-result` to sync Fail-to-Pass proof back to Jira.
+      actions:
+        - get-issue-context
+        - analyze-bug-repro
+        - get-repro-status
+        - record-repro-result
+      skills:
+        - repro-engineer-skill
+      conversationStarters:
+        - "Generate a failing reproduction test for this Jira bug"
+        - "Check if this bug has a verified Fail-to-Pass regression proof"
+        - "Explain the root cause and target file for this bug"
+
+  rovo:mcp:
+    - key: reproforge-mcp
+      name: ReproForge MCP Server
+      tools:
+        - get-issue-context
+        - analyze-bug-repro
+        - get-repro-status
+        - record-repro-result
+
+  webtrigger:
+    - key: repro-sync-webhook
+      function: webhook-sync-fn
+
+  action:
+    - key: get-issue-context
+      name: Get Jira Bug Context
+      function: fn-get-context
+      actionVerb: GET
+      description: Fetches the full Jira bug summary, description, stack trace clues,
+        linked issues, and Teamwork Graph metadata for an issue key.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key (for example SCRUM-12 or PROJ-104).
+
+    - key: analyze-bug-repro
+      name: Generate Repro Test
+      function: fn-analyze-bug
+      actionVerb: CREATE
+      description: Synthesizes an executable failing reproduction test (Jest,
+        Playwright, or PyTest), identifies the likely buggy source file, and
+        stores the reproduction dossier on the Jira ticket.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to reproduce.
+        framework:
+          title: Test Framework
+          type: string
+          required: false
+          description: Preferred test framework (jest, playwright, or pytest). Defaults to
+            jest.
+
+    - key: get-repro-status
+      name: Get Repro Test Status
+      function: fn-repro-status
+      actionVerb: GET
+      description: Retrieves the saved executable reproduction test code, confidence
+        score, and Fail-to-Pass verification status for a Jira issue.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to inspect.
+
+    - key: record-repro-result
+      name: Record Repro Result
+      function: fn-record-result
+      actionVerb: UPDATE
+      description: Records real local IDE or CI test execution results (RED FAIL or
+        GREEN PASS) and appends verification evidence to the Jira issue.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key being verified.
+        phase:
+          title: Execution Phase
+          type: string
+          required: true
+          description: Must be either REPRO_FAIL_RED or FIX_PASS_GREEN.
+        outputSummary:
+          title: Execution Output Summary
+          type: string
+          required: true
+          description: Concise terminal stdout/stderr snippet proving the failing
+            assertion or passing test run.
+
+  function:
+    - key: panel-resolver
+      handler: index.handler
+    - key: webhook-sync-fn
+      handler: index.webhookSync
+    - key: fn-get-context
+      handler: rovoActions.getIssueContextAction
+    - key: fn-analyze-bug
+      handler: rovoActions.analyzeBugAction
+    - key: fn-repro-status
+      handler: rovoActions.getReproStatusAction
+    - key: fn-record-result
+      handler: rovoActions.recordReproResultAction
+
+resources:
+  - key: main
+    path: static/repro-panel/dist
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian

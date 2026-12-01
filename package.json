@@ -1,0 +1,22 @@
+{
+  "name": "reproforge",
+  "version": "1.0.0",
+  "description": "Autonomous Bug-to-Executable Reproduction Test Agent for Jira, Teamwork Graph, Rovo & Antigravity MCP",
+  "main": "src/index.ts",
+  "license": "MIT",
+  "scripts": {
+    "build:ui": "cd static/repro-panel && npm run build",
+    "test": "node --test tests/*.test.mjs",
+    "typecheck": "npx tsc --noEmit"
+  },
+  "dependencies": {
+    "@forge/api": "^6.0.0",
+    "@forge/kvs": "^1.0.0",
+    "@forge/llm": "^1.0.0",
+    "@forge/resolver": "^1.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.7.0"
+  }
+}

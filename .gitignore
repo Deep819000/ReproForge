@@ -1,0 +1,9 @@
+node_modules/
+static/repro-panel/node_modules/
+static/repro-panel/dist/
+dist/
+.reproforge-local-proofs.json
+.reproforge-meta/
+demo-target-app/tests/repro/
+.DS_Store
+.env

@@ -1,0 +1,54 @@
+name: ReproForge Fail-to-Pass CI Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify-reproforge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install backend & panel dependencies
+        run: |
+          npm ci || npm install
+          cd static/repro-panel && (npm ci || npm install) && npm run build && cd ../..
+
+      - name: Run TypeScript typecheck & full verification suite
+        run: |
+          ./node_modules/.bin/tsc --noEmit
+          npm test
+
+      - name: Optional Jira CI Proof Sync (runs if REPROFORGE_WEBHOOK_URL secret is configured)
+        if: ${{ secrets.REPROFORGE_WEBHOOK_URL != '' }}
+        env:
+          REPROFORGE_WEBHOOK_URL: ${{ secrets.REPROFORGE_WEBHOOK_URL }}
+          CI_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node -e "import('./mcp-bridge/server.mjs').then(async ({handleJsonRpcMessage}) => {
+            const res = await handleJsonRpcMessage({
+              jsonrpc: '2.0',
+              id: 1,
+              method: 'tools/call',
+              params: {
+                name: 'reproforge_sync_proof',
+                arguments: {
+                  issueKey: 'MOBL-58',
+                  phase: 'FIX_PASS_GREEN',
+                  source: 'CI_PIPELINE',
+                  ciRunUrl: process.env.CI_RUN_URL,
+                  outputSummary: 'GitHub Actions Ubuntu CI passed TypeScript check & full ReproForge test suite.'
+                }
+              }
+            });
+            console.log(res.result.content[0].text);
+          })"
